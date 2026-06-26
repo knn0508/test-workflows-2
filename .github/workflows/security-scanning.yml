@@ -63,7 +63,7 @@ jobs:
           docker build -t temp-image .
           
       - name: Run Trivy vulnerability scanner (Image Scan)
-        uses: aquasecurity/trivy-action@v0.20.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: 'temp-image'
           format: 'sarif'
