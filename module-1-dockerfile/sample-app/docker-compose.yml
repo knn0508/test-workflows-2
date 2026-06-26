@@ -1,0 +1,145 @@
+# =============================================================================
+# Docker Compose — Full Development Stack
+# =============================================================================
+# Services:
+#   1. app       — Node.js Express application (development mode with hot reload)
+#   2. postgres  — PostgreSQL database
+#   3. redis     — Redis cache
+#   4. nginx     — Reverse proxy with SSL termination
+# =============================================================================
+# Usage:
+#   Development:  docker compose up
+#   Production:   docker compose -f docker-compose.yml -f docker-compose.prod.yml up
+#   Rebuild:      docker compose up --build
+#   Logs:         docker compose logs -f app
+#   Cleanup:      docker compose down -v
+# =============================================================================
+
+services:
+  # ===========================================================================
+  # Node.js Express Application
+  # ===========================================================================
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development        # Use development stage for hot reloading
+    container_name: devops-demo-app
+    restart: unless-stopped
+    env_file:
+      - .env.development         # Load environment variables from file
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - DATABASE_URL=postgresql://devops_user:devops_password@postgres:5432/devops_db
+      - REDIS_URL=redis://redis:6379
+    ports:
+      - "3000:3000"              # Application port
+      - "9229:9229"              # Node.js inspector debug port
+    volumes:
+      - .:/app                   # Mount source code for hot reloading
+      - /app/node_modules        # Anonymous volume: preserve container's node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  # ===========================================================================
+  # PostgreSQL Database
+  # ===========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: devops-demo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: devops_db
+      POSTGRES_USER: devops_user
+      POSTGRES_PASSWORD: devops_password    # Change in production!
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"              # Expose for local development tools (pgAdmin, etc.)
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devops_user -d devops_db"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+  # ===========================================================================
+  # Redis Cache
+  # ===========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: devops-demo-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"              # Expose for local development tools (RedisInsight, etc.)
+    volumes:
+      - redis-data:/data
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+  # ===========================================================================
+  # Nginx Reverse Proxy
+  # ===========================================================================
+  nginx:
+    image: nginx:alpine
+    container_name: devops-demo-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"                  # HTTP
+      - "443:443"                # HTTPS (when SSL certs are configured)
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro    # Read-only config mount
+      # Uncomment for SSL:
+      # - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+# =============================================================================
+# Persistent Volumes
+# =============================================================================
+volumes:
+  postgres-data:
+    driver: local
+    name: devops-demo-postgres-data
+  redis-data:
+    driver: local
+    name: devops-demo-redis-data
+
+# =============================================================================
+# Network
+# =============================================================================
+networks:
+  app-network:
+    driver: bridge
+    name: devops-demo-network

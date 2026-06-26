@@ -1,0 +1,43 @@
+# =============================================================================
+# terraform.tfvars.example — Copy to terraform.tfvars and fill in values
+# =============================================================================
+# Usage:
+#   cp terraform.tfvars.example terraform.tfvars
+#   # Edit terraform.tfvars with your values
+#   terraform plan -var-file=terraform.tfvars
+# =============================================================================
+
+# Environment & Identity
+environment  = "dev"
+project_name = "devops-demo"
+location     = "East US"
+deploy_date  = "2024-06-25"   # Set once at first deployment; do not change
+
+# Tagging — Cost Management & Compliance
+owner               = "platform-team@example.com"
+cost_center         = "Engineering"
+business_unit       = "Platform"
+data_classification = "Internal"   # Public | Internal | Confidential | Restricted
+
+# Networking (defaults match 10.0.0.0/16 design)
+# vnet_address_space    = "10.0.0.0/16"
+# public_subnet_prefix  = "10.0.1.0/24"
+# private_subnet_prefix = "10.0.2.0/24"
+# data_subnet_prefix    = "10.0.3.0/24"
+
+# Application Gateway
+app_gateway_sku          = "Standard_v2"   # WAF_v2 for production
+enable_waf               = false           # true in production
+app_gateway_min_capacity = 1
+app_gateway_max_capacity = 2
+
+# App Service
+app_service_sku = "B1"   # B1=dev, S1=staging, P1v3=prod
+
+# Storage
+storage_replication = "LRS"   # LRS=dev, ZRS=staging, GRS=prod
+
+# Monitoring
+log_retention_days    = 30          # 30=dev, 90=prod
+alert_email           = "ops@example.com"
+monthly_budget_amount = 100         # USD; set appropriate limit per environment

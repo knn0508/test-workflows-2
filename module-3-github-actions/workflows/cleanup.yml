@@ -1,0 +1,63 @@
+name: Cleanup Stale Resources
+
+on:
+  delete: # Trigger when a branch is deleted
+  schedule:
+    # Run weekly on Sundays at midnight UTC
+    - cron: '0 0 * * 0'
+  workflow_dispatch: # Enable manual run
+
+env:
+  CONTAINER_REGISTRY: ${{ secrets.CONTAINER_REGISTRY || 'myregistry.azurecr.io' }}
+  WEBAPP_NAME: ${{ secrets.AZURE_WEBAPP_NAME || 'webapp-devops-demo' }}
+  RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP || 'rg-devops-demo' }}
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  cleanup-staging-slot:
+    name: Cleanup Staging Resources
+    runs-on: ubuntu-latest
+    # Run only when a branch is deleted (except main/develop)
+    if: github.event_name == 'delete' && github.event.ref_type == 'branch' && github.event.ref != 'main' && github.event.ref != 'develop'
+    
+    steps:
+      - name: Azure Login via OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Stop App Service Staging Slot
+        run: |
+          # Stop the staging slot for the deleted branch to release resources
+          az webapp stop \
+            --name "${{ env.WEBAPP_NAME }}" \
+            --resource-group "${{ env.RESOURCE_GROUP }}" \
+            --slot "staging-slot"
+
+  purge-old-registry-images:
+    name: Purge Stale Docker Images
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    
+    steps:
+      - name: Azure Login via OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Purge Untagged Images from ACR
+        run: |
+          ACR_NAME=$(echo "${{ env.CONTAINER_REGISTRY }}" | cut -d'.' -f1)
+          echo "🧹 Purging untagged container images from registry: $ACR_NAME..."
+          
+          # Clean up untagged images or images older than 30 days
+          az acr run \
+            --registry "$ACR_NAME" \
+            --cmd "acr purge --filter '.*:.*' --ago 30d --untagged" /dev/null || true

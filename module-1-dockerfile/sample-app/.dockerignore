@@ -1,0 +1,52 @@
+# =============================================================================
+# .dockerignore — Exclude files from Docker build context
+# =============================================================================
+# Why this matters:
+#   1. Security: Prevents .env files, .git history, and secrets from leaking
+#      into Docker image layers (even deleted files persist in layer history)
+#   2. Performance: Smaller build context = faster COPY operations
+#   3. Correctness: Prevents host node_modules from overwriting container deps
+# =============================================================================
+
+# Dependencies — use container's own npm ci install
+node_modules
+npm-debug.log*
+
+# Version control — contains full commit history, potentially old secrets
+.git
+.gitignore
+
+# Environment files — may contain secrets (DB passwords, API keys)
+.env
+.env.*
+!.env.example
+
+# IDE and editor configurations
+.vscode
+.idea
+*.swp
+*.swo
+*~
+
+# Test and coverage artifacts
+coverage
+.nyc_output
+jest.config.*
+
+# Build artifacts and logs
+dist
+build
+*.log
+
+# Docker files (prevent recursive context)
+Dockerfile*
+docker-compose*
+.dockerignore
+
+# Documentation (not needed at runtime)
+*.md
+LICENSE
+
+# OS-generated files
+.DS_Store
+Thumbs.db

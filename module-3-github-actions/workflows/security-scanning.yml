@@ -1,0 +1,132 @@
+name: Security Scanning
+
+on:
+  schedule:
+    # Run daily at 2 AM UTC
+    - cron: '0 2 * * *'
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  security-events: write # Required for uploading SARIF reports
+
+jobs:
+  # =========================================================================
+  # SCA: Dependency Security Scan
+  # =========================================================================
+  dependency-scan:
+    name: Dependency Security Scan
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+        with:
+          persist-credentials: false
+          
+      - name: Setup Node.js
+        uses: actions/setup-node@6012dfb4967563c7299282120e88107da6e0c3a1 # v4.0.0
+        with:
+          node-version: '18'
+          
+      - name: Run npm audit (Save Results)
+        # npm audit only needs package.json/package-lock.json; no need for npm ci
+        run: |
+          npm audit --json > audit-results.json || true
+          npm audit --audit-level=high
+          
+      - name: Upload audit results
+        uses: actions/upload-artifact@5d5d22a31266ced268874388b861e4b58bb5c2f3 # v4.3.1
+        with:
+          name: npm-audit-results
+          path: audit-results.json
+
+  # =========================================================================
+  # Container Vulnerability Scan
+  # =========================================================================
+  container-scan:
+    name: Container Security Scan
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.event_name == 'schedule'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+        with:
+          persist-credentials: false
+          
+      - name: Build Docker image for scanning
+        run: |
+          docker build -t temp-image .
+          
+      - name: Run Trivy vulnerability scanner (Image Scan)
+        uses: aquasecurity/trivy-action@d43cc1f417ab4f86d67b2d56a29ec1265f0426f8 # v0.20.0
+        with:
+          image-ref: 'temp-image'
+          format: 'sarif'
+          output: 'trivy-image-results.sarif'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+          
+      - name: Upload Trivy image scan results to GitHub Security
+        uses: github/codeql-action/upload-sarif@435527075c3e7b4477c77c68962c3f873790b5e2 # v3.22.11
+        if: always()
+        with:
+          sarif_file: 'trivy-image-results.sarif'
+          category: 'trivy-image'
+
+  # =========================================================================
+  # Secret Scan (TruffleHog)
+  # =========================================================================
+  secret-scan:
+    name: Secret Detection
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+        with:
+          fetch-depth: 0 # Fetch all history for secrets scanning
+          persist-credentials: false
+
+      - name: Run TruffleHog (Scheduled Full Scan)
+        if: github.event_name == 'schedule'
+        uses: trufflesecurity/trufflehog@a3479decf6c19f5647575191de43cfcb88c1b3f5 # v3.81.0
+        with:
+          path: ./
+          extra_args: --debug --only-verified
+
+      - name: Run TruffleHog (PR / Push Diff Scan)
+        if: github.event_name != 'schedule'
+        uses: trufflesecurity/trufflehog@a3479decf6c19f5647575191de43cfcb88c1b3f5 # v3.81.0
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+          extra_args: --debug --only-verified
+
+  # =========================================================================
+  # SAST: Static Application Security Testing (CodeQL)
+  # =========================================================================
+  sast-scan:
+    name: CodeQL SAST Analysis
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+        with:
+          persist-credentials: false
+          
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@435527075c3e7b4477c77c68962c3f873790b5e2 # v3.22.11
+        with:
+          languages: javascript
+          
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@435527075c3e7b4477c77c68962c3f873790b5e2 # v3.22.11
+        with:
+          category: "/language:javascript"
